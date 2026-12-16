@@ -19,23 +19,11 @@ return new class extends Migration
                 $table->enum('status', ['aktif', 'pending', 'nonaktif'])->default('aktif');
             });
         }
-
-        if(!Schema::hasTable("sessions")) {
-            Schema::create('sessions', function (Blueprint $table) {
-            $table->string('id')->primary();
-            $table->foreignId('id_pengguna')->nullable()->index();
-            $table->string('ip_address', 45)->nullable();
-            $table->text('user_agent')->nullable();
-            $table->longText('payload');
-            $table->integer('last_activity')->index();
-        });
-        }
     }
 
     public function down(): void
     {
         Schema::dropIfExists('pengguna');
-        Schema::dropIfExists("sessions");
     }
 };
 
