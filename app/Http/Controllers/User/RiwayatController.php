@@ -38,9 +38,17 @@ class RiwayatController extends Controller
         $per_page       = in_array($per_page_req, $valid_per_page, true) ? $per_page_req : 5;
         $page           = max(1, (int) $request->query('page', 1));
 
-        $baseQuery = DB::table('peminjaman as pm')
-            ->leftJoin('detail_peminjaman as dp', 'pm.id_peminjaman', '=', 'dp.id_peminjaman')
+        $dpAgg = DB::table('detail_peminjaman as dp')
             ->leftJoin('barang as b', 'dp.id_barang', '=', 'b.id_barang')
+            ->select(
+                'dp.id_peminjaman',
+                DB::raw("GROUP_CONCAT(b.nama_barang ORDER BY b.nama_barang SEPARATOR ', ') AS nama_barang_list"),
+                DB::raw("GROUP_CONCAT(dp.jumlah ORDER BY b.nama_barang SEPARATOR ', ') AS jumlah_list")
+            )
+            ->groupBy('dp.id_peminjaman');
+
+        $baseQuery = DB::table('peminjaman as pm')
+            ->leftJoinSub($dpAgg, 'dp_agg', fn ($join) => $join->on('pm.id_peminjaman', '=', 'dp_agg.id_peminjaman'))
             ->where('pm.id_pengguna', $id_pengguna);
 
         if ($filter_status !== '') {
@@ -49,12 +57,12 @@ class RiwayatController extends Controller
 
         if ($search !== '') {
             $baseQuery->where(function ($q) use ($search) {
-                $q->where('b.nama_barang', 'like', "%{$search}%")
+                $q->where('dp_agg.nama_barang_list', 'like', "%{$search}%")
                   ->orWhere('pm.tujuan', 'like', "%{$search}%");
             });
         }
 
-        $total       = (clone $baseQuery)->distinct('pm.id_peminjaman')->count('pm.id_peminjaman');
+        $total       = (clone $baseQuery)->count('pm.id_peminjaman');
         $total_pages = max(1, (int) ceil($total / $per_page));
         $page        = min($page, $total_pages);
         $offset      = ($page - 1) * $per_page;
@@ -62,10 +70,9 @@ class RiwayatController extends Controller
         $rows = $baseQuery
             ->select(
                 'pm.*',
-                DB::raw("GROUP_CONCAT(b.nama_barang ORDER BY b.nama_barang SEPARATOR ', ') AS nama_barang_list"),
-                DB::raw("GROUP_CONCAT(dp.jumlah ORDER BY b.nama_barang SEPARATOR ', ') AS jumlah_list")
+                'dp_agg.nama_barang_list',
+                'dp_agg.jumlah_list'
             )
-            ->groupBy('pm.id_peminjaman')
             ->orderBy('pm.tanggal_pengajuan', 'desc')
             ->orderBy('pm.id_peminjaman', 'desc')
             ->limit($per_page)

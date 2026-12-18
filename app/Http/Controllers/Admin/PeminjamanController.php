@@ -28,10 +28,18 @@ class PeminjamanController extends Controller
         $filter_tgl_dari = preg_match('/^\d{4}-\d{2}-\d{2}$/', $dari_req) ? $dari_req : '';
         $filter_tgl_ke   = preg_match('/^\d{4}-\d{2}-\d{2}$/', $ke_req) ? $ke_req : '';
 
+        $dpAgg = DB::table('detail_peminjaman as dp')
+            ->leftJoin('barang as b', 'dp.id_barang', '=', 'b.id_barang')
+            ->select(
+                'dp.id_peminjaman',
+                DB::raw("GROUP_CONCAT(b.nama_barang ORDER BY b.nama_barang SEPARATOR ', ') AS nama_barang_list"),
+                DB::raw("GROUP_CONCAT(dp.jumlah ORDER BY b.nama_barang SEPARATOR ', ') AS jumlah_list")
+            )
+            ->groupBy('dp.id_peminjaman');
+
         $baseQuery = DB::table('peminjaman as pm')
             ->leftJoin('pengguna as pg', 'pm.id_pengguna', '=', 'pg.id_pengguna')
-            ->leftJoin('detail_peminjaman as dp', 'pm.id_peminjaman', '=', 'dp.id_peminjaman')
-            ->leftJoin('barang as b', 'dp.id_barang', '=', 'b.id_barang');
+            ->leftJoinSub($dpAgg, 'dp_agg', fn ($join) => $join->on('pm.id_peminjaman', '=', 'dp_agg.id_peminjaman'));
 
         if ($filter_status !== '') {
             $baseQuery->where('pm.status', $filter_status);
@@ -45,7 +53,7 @@ class PeminjamanController extends Controller
         if ($search !== '') {
             $baseQuery->where(function ($q) use ($search) {
                 $q->where('pg.nama', 'like', "%{$search}%")
-                  ->orWhere('b.nama_barang', 'like', "%{$search}%")
+                  ->orWhere('dp_agg.nama_barang_list', 'like', "%{$search}%")
                   ->orWhere('pm.tujuan', 'like', "%{$search}%")
                   ->orWhere('pm.kelas', 'like', "%{$search}%");
             });
@@ -56,7 +64,7 @@ class PeminjamanController extends Controller
         $per_page       = in_array($per_page_req, $valid_per_page, true) ? $per_page_req : 5;
         $page           = max(1, (int) $request->query('page', 1));
 
-        $total       = (clone $baseQuery)->distinct('pm.id_peminjaman')->count('pm.id_peminjaman');
+        $total       = (clone $baseQuery)->count('pm.id_peminjaman');
         $total_pages = max(1, (int) ceil($total / $per_page));
         $page        = min($page, $total_pages);
         $offset      = ($page - 1) * $per_page;
@@ -66,10 +74,9 @@ class PeminjamanController extends Controller
                 'pm.*',
                 DB::raw("COALESCE(pg.nama) AS nama_peminjam"),
                 DB::raw("COALESCE(pg.role, 'tamu') AS role_peminjam"),
-                DB::raw("GROUP_CONCAT(b.nama_barang ORDER BY b.nama_barang SEPARATOR ', ') AS nama_barang_list"),
-                DB::raw("GROUP_CONCAT(dp.jumlah ORDER BY b.nama_barang SEPARATOR ', ') AS jumlah_list")
+                'dp_agg.nama_barang_list',
+                'dp_agg.jumlah_list'
             )
-            ->groupBy('pm.id_peminjaman')
             ->orderBy('pm.id_peminjaman', 'desc')
             ->limit($per_page)
             ->offset($offset)

@@ -19,23 +19,30 @@ class PengembalianController extends Controller
         $msg_success = session('msg_success', $request->query('success', ''));
         $msg_error   = session('msg_error', '');
 
+        $dpAgg = DB::table('detail_peminjaman as dp')
+            ->leftJoin('barang as b', 'dp.id_barang', '=', 'b.id_barang')
+            ->select(
+                'dp.id_peminjaman',
+                DB::raw("GROUP_CONCAT(b.nama_barang ORDER BY b.nama_barang SEPARATOR ', ') AS nama_barang_list"),
+                DB::raw("GROUP_CONCAT(dp.jumlah ORDER BY b.nama_barang SEPARATOR ', ') AS jumlah_list")
+            )
+            ->groupBy('dp.id_peminjaman');
+
         $prefill_id = (int) $request->query('catat', 0);
         $prefill_pm = null;
         if ($prefill_id > 0) {
             $prefillObj = DB::table('peminjaman as pm')
                 ->leftJoin('pengguna as pg', 'pm.id_pengguna', '=', 'pg.id_pengguna')
-                ->leftJoin('detail_peminjaman as dp', 'pm.id_peminjaman', '=', 'dp.id_peminjaman')
-                ->leftJoin('barang as b', 'dp.id_barang', '=', 'b.id_barang')
+                ->leftJoinSub(clone $dpAgg, 'dp_agg', fn ($join) => $join->on('pm.id_peminjaman', '=', 'dp_agg.id_peminjaman'))
                 ->where('pm.id_peminjaman', $prefill_id)
                 ->where('pm.status', 'dipinjam')
                 ->select(
                     'pm.*',
                     'pg.nama as nama_peminjam',
                     'pg.role as role_peminjam',
-                    DB::raw("GROUP_CONCAT(b.nama_barang ORDER BY b.nama_barang SEPARATOR ', ') AS nama_barang_list"),
-                    DB::raw("GROUP_CONCAT(dp.jumlah ORDER BY b.nama_barang SEPARATOR ', ') AS jumlah_list")
+                    'dp_agg.nama_barang_list',
+                    'dp_agg.jumlah_list'
                 )
-                ->groupBy('pm.id_peminjaman')
                 ->first();
             $prefill_pm = $prefillObj ? (array) $prefillObj : null;
         }
@@ -53,14 +60,13 @@ class PengembalianController extends Controller
 
         $baseQuery = DB::table('peminjaman as pm')
             ->join('pengguna as pg', 'pm.id_pengguna', '=', 'pg.id_pengguna')
-            ->leftJoin('detail_peminjaman as dp', 'pm.id_peminjaman', '=', 'dp.id_peminjaman')
-            ->leftJoin('barang as b', 'dp.id_barang', '=', 'b.id_barang')
+            ->leftJoinSub(clone $dpAgg, 'dp_agg', fn ($join) => $join->on('pm.id_peminjaman', '=', 'dp_agg.id_peminjaman'))
             ->where('pm.status', 'dikembalikan');
 
         if ($search !== '') {
             $baseQuery->where(function ($q) use ($search) {
                 $q->where('pg.nama', 'like', "%{$search}%")
-                  ->orWhere('b.nama_barang', 'like', "%{$search}%")
+                  ->orWhere('dp_agg.nama_barang_list', 'like', "%{$search}%")
                   ->orWhere('pm.kelas', 'like', "%{$search}%");
             });
         }
@@ -74,7 +80,7 @@ class PengembalianController extends Controller
             $baseQuery->where('pm.tgl_kembali_aktual', '<=', $filter_tgl_ke);
         }
 
-        $total       = (clone $baseQuery)->distinct('pm.id_peminjaman')->count('pm.id_peminjaman');
+        $total       = (clone $baseQuery)->count('pm.id_peminjaman');
         $total_pages = max(1, (int) ceil($total / $per_page));
         $page        = min($page, $total_pages);
         $offset      = ($page - 1) * $per_page;
@@ -84,10 +90,9 @@ class PengembalianController extends Controller
                 'pm.*',
                 'pg.nama as nama_peminjam',
                 'pg.role as role_peminjam',
-                DB::raw("GROUP_CONCAT(b.nama_barang ORDER BY b.nama_barang SEPARATOR ', ') AS nama_barang_list"),
-                DB::raw("GROUP_CONCAT(dp.jumlah ORDER BY b.nama_barang SEPARATOR ', ') AS jumlah_list")
+                'dp_agg.nama_barang_list',
+                'dp_agg.jumlah_list'
             )
-            ->groupBy('pm.id_peminjaman')
             ->orderBy('pm.tgl_kembali_aktual', 'desc')
             ->orderBy('pm.id_peminjaman', 'desc')
             ->limit($per_page)
@@ -98,17 +103,15 @@ class PengembalianController extends Controller
 
         $aktif_list = DB::table('peminjaman as pm')
             ->leftJoin('pengguna as pg', 'pm.id_pengguna', '=', 'pg.id_pengguna')
-            ->leftJoin('detail_peminjaman as dp', 'pm.id_peminjaman', '=', 'dp.id_peminjaman')
-            ->leftJoin('barang as b', 'dp.id_barang', '=', 'b.id_barang')
+            ->leftJoinSub(clone $dpAgg, 'dp_agg', fn ($join) => $join->on('pm.id_peminjaman', '=', 'dp_agg.id_peminjaman'))
             ->whereIn('pm.status', ['dipinjam', 'menunggu_kembali'])
             ->select(
                 'pm.*',
                 'pg.nama as nama_peminjam',
                 'pg.role as role_peminjam',
-                DB::raw("GROUP_CONCAT(b.nama_barang ORDER BY b.nama_barang SEPARATOR ', ') AS nama_barang_list"),
-                DB::raw("GROUP_CONCAT(dp.jumlah ORDER BY b.nama_barang SEPARATOR ', ') AS jumlah_list")
+                'dp_agg.nama_barang_list',
+                'dp_agg.jumlah_list'
             )
-            ->groupBy('pm.id_peminjaman')
             ->orderByRaw("FIELD(pm.status, 'menunggu_kembali', 'dipinjam') ASC")
             ->orderBy('pm.tanggal_pinjam', 'asc')
             ->get()

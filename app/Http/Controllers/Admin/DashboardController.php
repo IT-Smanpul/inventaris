@@ -96,17 +96,23 @@ class DashboardController extends Controller
             $chart_bulanan_kembali[] = (int) $ck;
         }
 
+        $dpAgg = DB::table('detail_peminjaman as dp')
+            ->leftJoin('barang as b', 'dp.id_barang', '=', 'b.id_barang')
+            ->select(
+                'dp.id_peminjaman',
+                DB::raw("GROUP_CONCAT(b.nama_barang ORDER BY b.nama_barang SEPARATOR ', ') AS nama_barang_list")
+            )
+            ->groupBy('dp.id_peminjaman');
+
         $aktivitas_list = DB::table('peminjaman as pm')
             ->join('pengguna as pg', 'pm.id_pengguna', '=', 'pg.id_pengguna')
-            ->leftJoin('detail_peminjaman as dp', 'pm.id_peminjaman', '=', 'dp.id_peminjaman')
-            ->leftJoin('barang as b', 'dp.id_barang', '=', 'b.id_barang')
+            ->leftJoinSub(clone $dpAgg, 'dp_agg', fn ($join) => $join->on('pm.id_peminjaman', '=', 'dp_agg.id_peminjaman'))
             ->select(
                 'pm.*',
                 'pg.nama as nama_peminjam',
                 'pg.role as role_peminjam',
-                DB::raw("GROUP_CONCAT(b.nama_barang ORDER BY b.nama_barang SEPARATOR ', ') AS nama_barang_list")
+                'dp_agg.nama_barang_list'
             )
-            ->groupBy('pm.id_peminjaman')
             ->orderBy('pm.id_peminjaman', 'desc')
             ->limit(8)
             ->get()
@@ -151,18 +157,16 @@ class DashboardController extends Controller
 
         $terlambat_list = DB::table('peminjaman as pm')
             ->join('pengguna as pg', 'pm.id_pengguna', '=', 'pg.id_pengguna')
-            ->leftJoin('detail_peminjaman as dp', 'pm.id_peminjaman', '=', 'dp.id_peminjaman')
-            ->leftJoin('barang as b', 'dp.id_barang', '=', 'b.id_barang')
+            ->leftJoinSub(clone $dpAgg, 'dp_agg', fn ($join) => $join->on('pm.id_peminjaman', '=', 'dp_agg.id_peminjaman'))
             ->select(
                 'pm.*',
                 'pg.nama as nama_peminjam',
-                DB::raw("GROUP_CONCAT(b.nama_barang SEPARATOR ', ') AS nama_barang_list"),
+                'dp_agg.nama_barang_list',
                 DB::raw("TIMESTAMPDIFF(HOUR, CONCAT(pm.tanggal_pinjam, ' ', pm.waktu_selesai), NOW()) AS jam_terlambat")
             )
             ->where('pm.status', 'dipinjam')
             ->whereNotNull('pm.waktu_selesai')
             ->whereRaw("CONCAT(pm.tanggal_pinjam, ' ', pm.waktu_selesai) < NOW()")
-            ->groupBy('pm.id_peminjaman')
             ->orderBy('jam_terlambat', 'desc')
             ->limit(5)
             ->get()
